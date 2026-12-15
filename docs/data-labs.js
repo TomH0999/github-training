@@ -1,0 +1,211 @@
+/* Labs pratiques dans ton dépôt GitHub + pièges courants.
+   Chaque check est vérifiable par l'API GitHub (page "Labs" ou workflow verify-labs). */
+window.LABS = [
+{ id: 'lab01', d: 'd1', min: 15, t: 'Écrire un README en Markdown',
+  goal: 'Maîtriser le Markdown de GitHub (GFM) en écrivant la page d\'accueil de ton dépôt.',
+  steps: [
+    'Ouvre ton dépôt sur github.com, puis le fichier <code>README.md</code> et clique sur le crayon.',
+    'Ajoute : un titre <code>#</code>, un sous-titre <code>##</code>, du <b>gras</b>, un lien, un tableau à 2 colonnes, un bloc de code avec le langage <code>bash</code>.',
+    'Ajoute une liste de tâches <code>- [ ] Lab 01</code> et <code>- [x] Créer le dépôt</code>.',
+    'Ajoute une alerte : <code>&gt; [!TIP]</code> sur la ligne suivante <code>&gt; Révise chaque jour.</code>',
+    'Utilise l\'onglet <b>Preview</b>, puis <b>Commit changes</b> directement sur <code>main</code> avec un message clair.'],
+  pitfalls: ['Oublier la ligne vide avant un tableau : il ne s\'affiche pas.','Écrire <code>-[ ]</code> sans espace : la case n\'apparaît pas.'],
+  checks: [{ k: 'file', path: 'README.md', has: '- [x]', label: 'README.md contient une tâche cochée « - [x] »' }, { k: 'file', path: 'README.md', has: '[!TIP]', label: 'README.md contient une alerte [!TIP]' }] },
+
+{ id: 'lab02', d: 'd3', min: 15, t: 'Créer et organiser des issues',
+  goal: 'Utiliser labels, assignees, mentions et listes de tâches.',
+  steps: [
+    'Onglet <b>Issues</b> → <b>Labels</b> : crée un label <code>revision</code> (choisis une couleur).',
+    'Crée une issue « Réviser le domaine 1 » avec une liste de tâches de 3 éléments dans la description.',
+    'Assigne-la à toi-même, ajoute le label <code>revision</code>.',
+    'Dans un commentaire, mentionne-toi avec <code>@ton-pseudo</code> et référence une autre issue avec <code>#1</code>.',
+    'Épingle l\'issue (menu de droite → Pin issue).'],
+  pitfalls: ['Confondre label et milestone : une issue a plusieurs labels mais une seule milestone.'],
+  checks: [{ k: 'label', name: 'revision', label: 'Le label « revision » existe' }, { k: 'issue', labelName: 'revision', label: 'Une issue porte le label « revision »' }] },
+
+{ id: 'lab03', d: 'd5', min: 10, t: 'Milestone et sous-issues',
+  goal: 'Planifier un objectif daté.',
+  steps: [
+    'Issues → <b>Milestones</b> → New milestone « Certification GH-900 » avec une date d\'échéance.',
+    'Rattache l\'issue du lab 02 à cette milestone.',
+    'Dans cette issue, crée une <b>sous-issue</b> (bouton « Create sub-issue ») « Faire un examen blanc ».',
+    'Ferme la sous-issue et observe le pourcentage de la milestone.'],
+  pitfalls: ['Une milestone n\'est pas une release : elle ne crée aucun tag.'],
+  checks: [{ k: 'milestone', label: 'Au moins une milestone existe' }] },
+
+{ id: 'lab04', d: 'd1', min: 25, t: 'Git en local : cloner, brancher, committer, pousser',
+  goal: 'Enchaîner les commandes Git réelles sur ton poste (ou dans un codespace).',
+  steps: [
+    'Clone ton dépôt : <code>git clone https://github.com/OWNER/REPO.git</code> puis <code>cd REPO</code>.',
+    'Crée une branche : <code>git switch -c feature/lab-04</code>.',
+    'Crée <code>notes/lab-04.md</code> avec 3 lignes sur ce que tu as appris.',
+    '<code>git status</code> → <code>git add notes/lab-04.md</code> → <code>git status</code> (observe la différence) → <code>git commit -m "Ajoute les notes du lab 04"</code>.',
+    'Pousse : <code>git push -u origin feature/lab-04</code>. Si Git demande un mot de passe, utilise un <b>personal access token</b>, pas ton mot de passe.',
+    'Ajoute un <code>.gitignore</code> contenant <code>*.log</code> puis crée <code>debug.log</code> : vérifie avec <code>git status</code> qu\'il est ignoré. Committe et pousse le .gitignore.'],
+  pitfalls: ['Committer sans <code>git add</code> : « nothing added to commit ».','Saisir le mot de passe du compte : refusé, il faut un PAT ou SSH.','Pousser sans <code>-u</code> la première fois : Git ne connaît pas la branche amont.'],
+  checks: [{ k: 'branch', name: 'feature/lab-04', label: 'La branche feature/lab-04 existe' }, { k: 'file', path: 'notes/lab-04.md', ref: 'feature/lab-04', label: 'notes/lab-04.md est sur la branche' }] },
+
+{ id: 'lab05', d: 'd3', min: 20, t: 'Pull request, review et fermeture automatique',
+  goal: 'Vivre le GitHub Flow complet.',
+  steps: [
+    'Ouvre une issue « Notes du lab 04 ». Note son numéro, par exemple #5.',
+    'Ouvre une PR de <code>feature/lab-04</code> vers <code>main</code>. Dans la description : <code>Closes #5</code>.',
+    'Ouvre d\'abord la PR en <b>draft</b>, puis clique sur « Ready for review ».',
+    'Onglet <b>Files changed</b> : ajoute un commentaire de ligne avec une <b>suggestion</b> (bouton ± ou bloc <code>```suggestion</code>) et applique-la.',
+    'Fusionne avec <b>Squash and merge</b>, puis supprime la branche.',
+    'Vérifie que l\'issue s\'est fermée automatiquement.'],
+  pitfalls: ['« Closes #5 » dans un commentaire ou un titre de commit vers une autre branche que la branche par défaut ne ferme rien.','On ne peut pas approuver sa propre PR.'],
+  checks: [{ k: 'pr', merged: true, bodyRe: '(close|fix|resolve)[sd]?\\s+#\\d+', label: 'Une PR fusionnée contient « Closes #N »' }] },
+
+{ id: 'lab06', d: 'd1', min: 25, t: 'Provoquer et résoudre un conflit de fusion',
+  goal: 'Ne plus paniquer devant <<<<<<< HEAD.',
+  steps: [
+    'En local, sur <code>main</code> à jour, lance : <code>bash exercises/lab06-conflict.sh</code>. Le script crée deux branches qui modifient la même ligne.',
+    'Fusionne : <code>git switch conflict-a</code> puis <code>git merge conflict-b</code>. Lis le message CONFLICT.',
+    'Ouvre <code>exercises/conflict.txt</code>, garde la bonne version, supprime les 3 marqueurs.',
+    '<code>git add exercises/conflict.txt</code> puis <code>git commit</code> (sans -m : Git propose le message de fusion).',
+    'Pousse <code>conflict-a</code>, ouvre une PR vers <code>main</code> et fusionne-la.',
+    'Bonus : refais l\'exercice en résolvant le conflit dans l\'<b>éditeur de conflits web</b> d\'une PR.'],
+  pitfalls: ['Laisser un marqueur ======= dans le fichier.','Faire <code>git commit -a</code> avant d\'avoir édité : le conflit est committé tel quel.','Paniquer : <code>git merge --abort</code> annule la fusion en cours.'],
+  checks: [{ k: 'file', path: 'exercises/conflict.txt', notHas: '<<<<<<<', label: 'conflict.txt sur main ne contient plus de marqueur' }, { k: 'file', path: 'exercises/conflict.txt', has: 'resolu', label: 'conflict.txt contient le mot « resolu »' }] },
+
+{ id: 'lab07', d: 'd3', min: 20, t: 'Modèles d\'issues et de PR',
+  goal: 'Créer les fichiers de santé communautaire.',
+  steps: [
+    'Crée <code>.github/ISSUE_TEMPLATE/bug.yml</code> : copie <code>exercises/templates/bug.yml</code> (issue form YAML).',
+    'Crée <code>.github/pull_request_template.md</code> avec les sections Quoi / Pourquoi / Comment tester.',
+    'Ajoute <code>CONTRIBUTING.md</code> et <code>CODE_OF_CONDUCT.md</code> (Add file → Create new file → tape le nom : GitHub propose un modèle).',
+    'Ouvre une nouvelle issue : le formulaire apparaît. Va dans Insights → <b>Community standards</b> et observe la liste.'],
+  pitfalls: ['Mettre le modèle dans <code>.github/ISSUE_TEMPLATES</code> (avec un S) : ignoré.'],
+  checks: [{ k: 'file', path: '.github/ISSUE_TEMPLATE/bug.yml', label: 'Formulaire d\'issue présent' }, { k: 'file', path: '.github/pull_request_template.md', label: 'Modèle de PR présent' }, { k: 'file', path: 'CONTRIBUTING.md', label: 'CONTRIBUTING.md présent' }] },
+
+{ id: 'lab08', d: 'd6', min: 20, t: 'CODEOWNERS et règles de branche',
+  goal: 'Protéger main comme une équipe pro.',
+  steps: [
+    'Crée <code>.github/CODEOWNERS</code> avec : <code>docs/ @ton-pseudo</code> et <code>*.yml @ton-pseudo</code>.',
+    'Settings → <b>Rules → Rulesets</b> → New branch ruleset « protect-main », cible : branche par défaut.',
+    'Coche : Require a pull request before merging, Block force pushes, Restrict deletions. Statut : <b>Active</b>.',
+    'Essaie de modifier un fichier directement sur <code>main</code> : GitHub t\'oblige à créer une branche et une PR.',
+    'Remarque : sur un dépôt privé avec l\'offre Free, les rulesets/protections peuvent ne pas être appliqués ; observe alors le message d\'upgrade — c\'est aussi une notion d\'examen.'],
+  pitfalls: ['Un ruleset en mode Evaluate n\'applique rien, il journalise seulement.','Se bloquer soi-même : ajoute-toi en bypass si nécessaire.'],
+  checks: [{ k: 'file', path: '.github/CODEOWNERS', label: '.github/CODEOWNERS présent' }] },
+
+{ id: 'lab09', d: 'd4', min: 25, t: 'Premiers workflows GitHub Actions',
+  goal: 'Lancer, lire et écrire un workflow.',
+  steps: [
+    'Onglet <b>Actions</b> → workflow « Lab 09 - Hello Actions » → <b>Run workflow</b> (il utilise <code>workflow_dispatch</code>). Ouvre le log et repère jobs, steps, runner.',
+    'Ouvre <code>exercises/broken-workflow.yml</code> : il contient 5 erreurs volontaires. Corrige-les, puis copie le fichier corrigé dans <code>.github/workflows/lab09-fixed.yml</code>.',
+    'Pousse : le workflow doit se déclencher sur <code>push</code> et passer au vert.',
+    'Ajoute un secret de dépôt <code>LAB_SECRET</code> (Settings → Secrets and variables → Actions) et affiche-le dans un step : observe qu\'il est masqué <code>***</code>.'],
+  pitfalls: ['Mauvaise indentation YAML.','Fichier hors de <code>.github/workflows/</code> : jamais exécuté.','<code>run:</code> à la place de <code>uses:</code> pour une action.'],
+  checks: [{ k: 'file', path: '.github/workflows/lab09-fixed.yml', label: 'Workflow corrigé présent' }, { k: 'runs', min: 2, label: 'Au moins 2 exécutions de workflows' }] },
+
+{ id: 'lab10', d: 'd2', min: 10, t: 'Tag et release',
+  goal: 'Publier une version.',
+  steps: [
+    'Releases → <b>Draft a new release</b> → nouveau tag <code>v0.1.0</code> sur <code>main</code>.',
+    'Clique sur <b>Generate release notes</b> puis publie.',
+    'En local : <code>git fetch --tags</code> puis <code>git tag</code> pour voir le tag.'],
+  pitfalls: ['Croire qu\'une release crée une branche : elle s\'appuie sur un tag.'],
+  checks: [{ k: 'release', label: 'Une release existe' }] },
+
+{ id: 'lab11', d: 'd5', min: 20, t: 'GitHub Projects',
+  goal: 'Planifier tes révisions dans un projet.',
+  steps: [
+    'Profil → <b>Projects</b> → New project → modèle <b>Board</b>, nom « Révisions GH-900 ».',
+    'Ajoute un champ <b>Iteration</b> « Semaine » (7 jours) et un champ <b>Single select</b> « Domaine ».',
+    'Ajoute tes issues (tape <code>#</code> dans la ligne d\'ajout) et crée une <b>draft issue</b>.',
+    'Crée une vue <b>Table</b> groupée par Domaine, puis une vue <b>Roadmap</b>.',
+    'Workflows du projet : active « Item closed → Status Done » et « Auto-add to project » pour ton dépôt.',
+    'Lie le projet au dépôt (onglet Projects du dépôt → Link a project).'],
+  pitfalls: ['Chercher Projects dans un seul dépôt : un projet appartient à un utilisateur ou une organisation.'],
+  checks: [] },
+
+{ id: 'lab12', d: 'd3', min: 15, t: 'Discussions',
+  goal: 'Distinguer issue et discussion.',
+  steps: [
+    'Settings → General → Features → coche <b>Discussions</b>.',
+    'Crée une discussion dans <b>Q&amp;A</b> : « Différence entre fetch et pull ? », réponds-y et <b>marque la réponse</b>.',
+    'Crée une discussion dans <b>Announcements</b>, puis convertis une de tes issues en discussion.'],
+  pitfalls: ['Seule la catégorie Q&A permet de marquer une réponse.'],
+  checks: [{ k: 'repo', field: 'has_discussions', label: 'Discussions activées' }] },
+
+{ id: 'lab13', d: 'd4', min: 15, t: 'github.dev et Codespaces',
+  goal: 'Sentir la différence entre éditeur web et environnement de calcul.',
+  steps: [
+    'Dans ton dépôt, appuie sur <kbd>.</kbd> : github.dev s\'ouvre. Cherche un terminal : il n\'y en a pas.',
+    'Modifie un fichier et committe depuis le panneau Source Control.',
+    'Code → Codespaces → <b>Create codespace on main</b>. Dans le terminal : <code>git status</code>, <code>git log --oneline -5</code>.',
+    'Observe <code>exercises/.devcontainer-example/devcontainer.json</code> et identifie image, extensions et commande post-création.',
+    '<b>Arrête</b> puis <b>supprime</b> le codespace (github.com/codespaces) pour ne pas consommer ton quota.'],
+  pitfalls: ['Laisser tourner un codespace : il consomme ton quota jusqu\'à l\'arrêt automatique.'],
+  checks: [] },
+
+{ id: 'lab14', d: 'd6', min: 20, t: 'Sécurité : Dependabot, SECURITY.md, 2FA',
+  goal: 'Activer les protections de la chaîne logistique.',
+  steps: [
+    'Crée <code>.github/dependabot.yml</code> en copiant <code>exercises/templates/dependabot.yml</code>.',
+    'Crée <code>SECURITY.md</code> (Security → Security policy → Start setup).',
+    'Settings → <b>Code security</b> : active Dependency graph, Dependabot alerts et Dependabot security updates ; regarde quelles options demandent un produit payant sur un dépôt privé.',
+    'Vérifie que la 2FA est activée sur ton compte (Settings → Password and authentication) et que tu as sauvegardé tes codes de récupération.',
+    'Crée un <b>fine-grained PAT</b> limité à ce seul dépôt, lecture seule, expiration 30 jours : il servira à la vérification automatique de ce site.'],
+  pitfalls: ['Confondre alerts (information) et security updates (PR).','Créer un PAT classic avec la portée repo complète alors qu\'un fine-grained suffit.'],
+  checks: [{ k: 'file', path: '.github/dependabot.yml', label: 'dependabot.yml présent' }, { k: 'file', path: 'SECURITY.md', label: 'SECURITY.md présent' }] },
+
+{ id: 'lab15', d: 'd2', min: 15, t: 'Gist, permaliens, blame et historique',
+  goal: 'Naviguer comme un pro.',
+  steps: [
+    'Crée un <b>gist secret</b> avec ta fiche de commandes Git. Ouvre-le en navigation privée : il est visible avec l\'URL.',
+    'Sur <code>README.md</code> : touche <kbd>y</kbd> (permalien), bouton <b>Blame</b>, bouton <b>History</b>.',
+    'Touche <kbd>t</kbd> pour chercher un fichier, <kbd>?</kbd> pour voir les raccourcis, <kbd>Ctrl</kbd>+<kbd>K</kbd> pour la palette.',
+    'Insights : parcours Pulse, Contributors, Network, Dependency graph.'],
+  pitfalls: ['Croire qu\'un gist secret est privé.'],
+  checks: [] },
+
+{ id: 'lab16', d: 'd7', min: 15, t: 'Contribuer à l\'open source (fork + PR)',
+  goal: 'Pratiquer le parcours de contribution.',
+  steps: [
+    'Forke le dépôt d\'entraînement public <code>octocat/Spoon-Knife</code>.',
+    'Dans ton fork : crée une branche, modifie un fichier, ouvre une PR <b>vers ton propre fork</b> (choisis bien la base) pour t\'entraîner sans déranger les mainteneurs.',
+    'Mets une étoile à un projet que tu utilises, et observe <b>Sync fork</b> sur ton fork.',
+    'Va sur Explore → Trending et sur <code>github.com/topics/git</code>.',
+    'Crée ton README de profil : un dépôt public nommé exactement comme ton pseudo.'],
+  pitfalls: ['Ouvrir par erreur une PR vers le dépôt d\'origine : vérifie toujours « base repository ».'],
+  checks: [] }
+];
+
+/* Pièges et erreurs courantes */
+window.PITFALLS = [
+ ['d1','git pull ne fait que télécharger.','pull = fetch + merge. C\'est fetch qui télécharge sans toucher la branche.'],
+ ['d1','Une branche est une copie du code.','Une branche est un simple pointeur vers un commit.'],
+ ['d1','GitHub Flow = Git Flow.','GitHub Flow : une branche courte par changement + PR. Git Flow : develop, release, hotfix.'],
+ ['d1','En cas de push refusé, on force.','On fait un pull, on résout, on repousse. --force écrase le travail des autres.'],
+ ['d1','git reset est sûr sur une branche partagée.','Sur une branche partagée, utilise git revert.'],
+ ['d1','On peut se connecter à une organisation.','On se connecte avec un compte personnel membre de l\'organisation.'],
+ ['d1','github.dev permet d\'exécuter du code.','github.dev n\'a ni calcul ni terminal ; il faut Codespaces.'],
+ ['d2','Un dépôt public sans licence est libre de droits.','Sans licence, tous les droits sont réservés.'],
+ ['d2','Un gist secret est privé.','Il est seulement non listé : l\'URL suffit pour le voir.'],
+ ['d2','Une release est une branche.','Une release repose sur un tag.'],
+ ['d2','Star = recevoir des notifications.','Ce sont les réglages Watch qui gèrent les notifications.'],
+ ['d2','Template repository = fork.','Le template copie les fichiers sans historique ni lien amont.'],
+ ['d2','GitHub Pages peut faire tourner PHP.','Pages ne sert que du statique.'],
+ ['d3','« Fixes #12 » ferme l\'issue dès l\'ouverture de la PR.','L\'issue se ferme au merge, et seulement dans la branche par défaut.'],
+ ['d3','Une draft PR peut être fusionnée.','Elle doit d\'abord passer en « Ready for review ».'],
+ ['d3','Discussions et issues sont interchangeables.','Issue = travail à faire ; discussion = conversation, Q&A.'],
+ ['d3','On peut marquer une réponse dans toutes les catégories.','Seulement dans les catégories de type Q&A.'],
+ ['d3','Une issue peut avoir plusieurs milestones.','Une seule milestone, mais plusieurs labels.'],
+ ['d4','Les jobs s\'exécutent dans l\'ordre du fichier.','Ils sont parallèles, sauf needs:.'],
+ ['d4','Un workflow peut être n\'importe où dans le dépôt.','Seulement dans .github/workflows/.'],
+ ['d4','On met une clé API dans le YAML.','On utilise un secret : ${{ secrets.NOM }}.'],
+ ['d4','Copilot garantit du code sûr.','Le développeur reste responsable : relire, tester.'],
+ ['d5','Un Project appartient à un dépôt.','Il appartient à un utilisateur ou une organisation et peut couvrir plusieurs dépôts.'],
+ ['d5','Projects n\'a qu\'une vue kanban.','Table, Board et Roadmap.'],
+ ['d6','Triage peut pousser du code.','Triage gère issues/PR sans droit d\'écriture.'],
+ ['d6','Supprimer un secret dans un nouveau commit suffit.','Il reste dans l\'historique : révoque-le d\'abord.'],
+ ['d6','Dependabot alerts ouvre des PR.','Ce sont les security updates (et version updates) qui ouvrent des PR.'],
+ ['d6','La 2FA par SMS est la plus sûre.','C\'est la moins sûre ; préfère passkey, clé de sécurité ou TOTP.'],
+ ['d6','Un billing manager voit le code.','Ce rôle ne donne accès qu\'à la facturation.'],
+ ['d6','Git accepte le mot de passe du compte en HTTPS.','Il faut un PAT, SSH ou Git Credential Manager.'],
+ ['d7','Sponsors sert à acheter de la visibilité.','Sponsors finance des développeurs et projets open source.'],
+ ['d7','On contribue en poussant sur le dépôt d\'origine.','Sans accès en écriture : fork + PR.']
+];

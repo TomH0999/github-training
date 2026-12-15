@@ -1,0 +1,32 @@
+# Lab 07 — à copier dans .github/ISSUE_TEMPLATE/bug.yml
+name: Signaler un bug
+description: Décris un problème rencontré
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: quoi
+    attributes:
+      label: Que se passe-t-il ?
+      description: Décris le problème et ce que tu attendais.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: "1. Aller sur…\n2. Cliquer sur…"
+  - type: dropdown
+    id: gravite
+    attributes:
+      label: Gravité
+      options: ["Faible", "Moyenne", "Bloquante"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: doublon
+    attributes:
+      label: Vérifications
+      options:
+        - label: J'ai cherché si une issue similaire existait déjà
+          required: true

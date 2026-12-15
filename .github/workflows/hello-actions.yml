@@ -1,0 +1,27 @@
+# Lab 09 — premier workflow à lancer à la main (onglet Actions → Run workflow).
+name: Lab 09 - Hello Actions
+on:
+  workflow_dispatch:
+    inputs:
+      prenom:
+        description: "Ton prénom"
+        default: "candidat"
+jobs:
+  bonjour:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+      - name: Dire bonjour
+        run: echo "Bonjour ${{ inputs.prenom }} ! Ce job tourne sur $RUNNER_OS."
+      - name: Infos utiles pour l'examen
+        run: |
+          echo "Événement : ${{ github.event_name }}"
+          echo "Dépôt     : ${{ github.repository }}"
+          echo "Commit    : ${{ github.sha }}"
+          ls -la .github/workflows
+  apres:
+    needs: bonjour
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Ce job attend le premier grâce à needs:"
