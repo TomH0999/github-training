@@ -7,10 +7,35 @@ try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(DEF(), J
 S.set = Object.assign(DEF().set, S.set); if (S.act === undefined) S.act = null; S.sess = S.sess || {}; S.ui = Object.assign(DEF().ui, S.ui);
 let token = ''; try { token = localStorage.getItem('ghf-token') || ''; } catch (e) {}
 let cloud = null, cloudReady = false, cloudBusy = false, cloudPending = false, cloudTimer = 0;
+/* Fusion de deux progressions (aucune perte : on garde le meilleur de chaque côté) */
+function merge(a, b) {
+  a = Object.assign(DEF(), a); b = Object.assign(DEF(), b);
+  if ((a.epoch || 0) !== (b.epoch || 0)) return JSON.parse(JSON.stringify((a.epoch || 0) > (b.epoch || 0) ? a : b));
+  const nw = (a.ts || 0) >= (b.ts || 0) ? a : b, od = nw === a ? b : a;
+  const r = JSON.parse(JSON.stringify(nw));
+  const union = k => { r[k] = Object.assign({}, od[k] || {}, nw[k] || {}); Object.keys(od[k] || {}).forEach(x => { if (nw[k] && nw[k][x]) r[k][x] = Math.min(nw[k][x], od[k][x]) || nw[k][x]; }); };
+  union('lessons'); union('labs'); union('sim');
+  r.notes = Object.assign({}, od.notes, nw.notes);
+  r.cards = Object.assign({}, od.cards); Object.entries(nw.cards || {}).forEach(([k, v]) => { const o = od.cards[k]; if (!o || (v.last || 0) >= (o.last || 0)) r.cards[k] = v; });
+  r.q = Object.assign({}, od.q); Object.entries(nw.q || {}).forEach(([k, v]) => { const o = od.q[k]; if (!o || (v.seen || 0) >= (o.seen || 0)) r.q[k] = v; });
+  const byTs = k => { const m = new Map(); [...(od[k] || []), ...(nw[k] || [])].forEach(x => m.set(x.ts, x)); r[k] = [...m.values()].sort((x, y) => x.ts - y.ts); };
+  byTs('quizLog'); byTs('exams');
+  r.simErr = Object.assign({}, od.simErr); Object.entries(nw.simErr || {}).forEach(([k, v]) => r.simErr[k] = Math.max(v, od.simErr[k] || 0));
+  r.days = Object.assign({}, od.days); Object.entries(nw.days || {}).forEach(([k, v]) => r.days[k] = Math.max(v, od.days[k] || 0));
+  if (od.newDay && nw.newDay && od.newDay.d === nw.newDay.d) r.newDay.n = Math.max(od.newDay.n, nw.newDay.n); else if (od.newDay && od.newDay.d > (nw.newDay || {}).d) r.newDay = od.newDay;
+  r.sess = {}; new Set([...Object.keys(od.sess || {}), ...Object.keys(nw.sess || {})]).forEach(k => { const x = (od.sess || {})[k] || { ticks: {} }, y = (nw.sess || {})[k] || { ticks: {} };
+    r.sess[k] = { ticks: Object.assign({}, x.ticks, y.ticks), start: Math.min(x.start || Infinity, y.start || Infinity) === Infinity ? 0 : Math.min(x.start || Infinity, y.start || Infinity), done: Math.min(x.done || Infinity, y.done || Infinity) === Infinity ? 0 : Math.min(x.done || Infinity, y.done || Infinity) }; });
+  if (od.lastExam && (!nw.lastExam || od.lastExam.end > nw.lastExam.end)) r.lastExam = od.lastExam;
+  r.ts = Math.max(a.ts || 0, b.ts || 0);
+  return r;
+}
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 function save(local) {
   S.ts = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-  if (!local && cloud && cloudReady) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudSave, 4000); }
+  if (local) return;
+  if (cloud && cloudReady) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudSave, 4000); }
+  if (token) { clearTimeout(gTimer); gTimer = setTimeout(() => syncNow(), 15000); }
 }
 async function cloudSave() {
   if (cloudBusy) { cloudPending = true; return; }
@@ -19,6 +44,7 @@ async function cloudSave() {
   cloudBusy = false;
   if (cloudPending) { cloudPending = false; cloudSave(); }
 }
+/* Synchronisation dans l'artéfact Claude (base de données liée au compte) */
 (async () => {
   if (!(window.claude && window.claude.use)) return;
   try {
@@ -27,11 +53,52 @@ async function cloudSave() {
     const id = await user.id(); if (!id) return;
     const ref = db.doc('data/users/' + id + '/progress');
     const snap = await ref.get();
-    if (snap.exists) { const d = snap.data(); if (d && d.json && (d.ts || 0) > (S.ts || 0)) { S = Object.assign(DEF(), JSON.parse(d.json)); save(true); route(); toast('Progression synchronisée depuis ton compte Claude'); } }
-    cloud = ref; cloudReady = true;
-    const el = document.getElementById('sync'); if (el) el.textContent = 'Synchronisé avec ton compte';
+    if (snap.exists) { const d = snap.data(); if (d && d.json) { const m = merge(S, JSON.parse(d.json)); if (!same(m, S)) { S = m; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} route(); toast('Progression synchronisée depuis ton compte Claude'); } } }
+    cloud = ref; cloudReady = true; cloudSave(); paintSync();
   } catch (e) {}
 })();
+/* Synchronisation GitHub Pages : gist secret sur ton compte GitHub */
+const GFILE = 'ghf-progress.json';
+let gistId = ''; try { gistId = localStorage.getItem('ghf-gist') || ''; } catch (e) {}
+let gTimer = 0, gBusy = false, gLast = '', gStat = { s: token ? 'wait' : 'off', at: 0, m: '' };
+async function gh(path, opt = {}) {
+  const r = await fetch('https://api.github.com' + path, Object.assign({}, opt, { headers: Object.assign({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token }, opt.body ? { 'Content-Type': 'application/json' } : {}) }));
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+async function findGist() {
+  if (gistId) return gistId;
+  for (let p = 1; p <= 5; p++) { const l = await gh('/gists?per_page=100&page=' + p); const g = l.find(x => x.files && x.files[GFILE]); if (g) { gistId = g.id; try { localStorage.setItem('ghf-gist', gistId); } catch (e) {} return gistId; } if (l.length < 100) break; }
+  return '';
+}
+async function syncNow(rerender) {
+  if (!token || gBusy) return; gBusy = true; gStat.s = 'busy'; paintSync();
+  try {
+    let id = await findGist(); let changed = false;
+    if (id) {
+      let g; try { g = await gh('/gists/' + id); } catch (e) { if (e.message === '404') { gistId = ''; localStorage.removeItem('ghf-gist'); id = await findGist(); g = id ? await gh('/gists/' + id) : null; } else throw e; }
+      const f = g && g.files[GFILE];
+      if (f) { const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; const m = merge(S, JSON.parse(txt)); if (!same(m, S)) { S = m; changed = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }
+    }
+    const body = JSON.stringify(S);
+    if (body !== gLast) {
+      if (id) await gh('/gists/' + id, { method: 'PATCH', body: JSON.stringify({ files: { [GFILE]: { content: body } } }) });
+      else { const g = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: 'Progression — révision GitHub Foundations (ne pas supprimer)', public: false, files: { [GFILE]: { content: body } } }) }); gistId = g.id; try { localStorage.setItem('ghf-gist', gistId); } catch (e) {} }
+      gLast = body;
+    }
+    gStat = { s: 'ok', at: Date.now(), m: '' };
+    if (changed) { const v = location.hash.slice(1) || 'dashboard'; if (rerender || ['dashboard', 'sessions', 'reglages'].includes(v)) route(); if (rerender) toast('Progression synchronisée'); }
+  } catch (e) {
+    const c = e.message; gStat = { s: 'err', at: Date.now(), m: c === '401' ? 'jeton refusé ou expiré' : c === '403' || c === '404' ? 'le jeton n\'a pas la permission Gists en lecture et écriture' : 'réseau indisponible (' + c + ')' };
+  }
+  gBusy = false; paintSync();
+}
+function paintSync() {
+  const t = cloudReady ? 'Synchronisé avec ton compte Claude' : !token ? 'Non synchronisé : progression seulement dans ce navigateur' : gStat.s === 'ok' ? 'Synchronisé avec GitHub à ' + new Date(gStat.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : gStat.s === 'busy' ? 'Synchronisation…' : gStat.s === 'err' ? 'Échec de synchronisation : ' + gStat.m : 'Synchronisation en attente';
+  document.querySelectorAll('.syncst').forEach(el => { el.textContent = t; el.style.color = (!cloudReady && (!token || gStat.s === 'err')) ? 'var(--acc)' : 'inherit'; });
+}
+if (token) { setTimeout(() => syncNow(true), 300); setInterval(() => syncNow(), 180000); }
+document.addEventListener('visibilitychange', () => { if (!token) return; if (document.hidden) { clearTimeout(gTimer); syncNow(); } else syncNow(true); });
 
 /* ════════════ Utilitaires ════════════ */
 const $ = s => document.querySelector(s);
@@ -82,7 +149,7 @@ setInterval(() => {
   const k = dayKey(); S.days[k] = (S.days[k] || 0) + 0.25; tick++;
   save(tick % 8 !== 0); paintClock();
 }, 15000);
-function paintClock() { const el = $('#clock'); if (el) el.textContent = "Aujourd'hui : " + Math.round(S.days[dayKey()] || 0) + ' / ' + S.set.goal + ' min'; }
+function paintClock() { const el = $('#clock'); if (el) el.textContent = "Aujourd'hui : " + Math.round(S.days[dayKey()] || 0) + ' / ' + S.set.goal + ' min'; paintSync(); }
 
 /* ════════════ Statistiques des réponses ════════════ */
 function record(i, ok) {
@@ -160,6 +227,7 @@ V.dashboard = () => {
   const stat = (lab, a, b, href) => `<a class="card" href="#${href}" style="text-decoration:none;color:inherit"><div class="small mute">${lab}</div><div style="font:500 28px 'Space Grotesk',sans-serif">${a} <span class="small mute">/ ${b}</span></div><div class="br"><div class="tr"><i style="width:${pct(a / b)}%"></i></div></div></a>`;
   const nx = nextActions();
   return `
+  ${!cloudReady && !token ? `<div class="card next" style="margin-bottom:16px"><div class="row"><div class="sp"><b>Ta progression n'est enregistrée que dans ce navigateur.</b><div class="small">Active la synchronisation pour la retrouver sur tous tes PC (2 minutes, une seule fois par appareil).</div></div><a class="btn pri" href="#reglages">Activer</a></div></div>` : ''}
   <section class="hero">
     <div>
       <div class="small" style="color:#9fc0cc">Préparation à l'examen GH-900 (maîtrise pondérée par domaine)</div>
@@ -524,20 +592,25 @@ function bindPieges() {
 /* ── Réglages ── */
 V.reglages = () => `<h1>Réglages et sauvegarde</h1>
   <div class="grid g2">
+  <div class="card ${cloudReady ? '' : 'next'}" id="sync-card"><h3>Synchronisation entre appareils</h3>
+    <p class="syncst" style="font-weight:600"></p>
+    ${cloudReady ? '<p class="small">Dans l\'artéfact Claude, ta progression suit ton compte Claude automatiquement.</p>' : `
+    <p class="small">Ta progression est enregistrée dans un <b>gist secret</b> de ton compte GitHub. Chaque appareil fusionne sa progression avec celle du gist : rien n'est perdu. Saisis le même jeton une fois sur chaque PC.</p>
+    <ol class="steps small"><li>Ouvre <a href="https://github.com/settings/personal-access-tokens/new">github.com/settings/personal-access-tokens/new</a> (jeton fine-grained).</li><li>Nom : « Révision GH-900 », expiration : 90 jours. Repository access : <b>Public repositories</b>.</li><li>Account permissions → <b>Gists : Read and write</b>. Rien d'autre.</li><li>Génère le jeton, colle-le ci-dessous, puis « Synchroniser ».</li></ol>
+    <label>Jeton GitHub<input id="stk" type="password" value="${esc(token)}" autocomplete="off" placeholder="github_pat_…"></label>
+    <div class="row" style="margin-top:10px"><button class="pri" id="gsync">Synchroniser maintenant</button>${token ? '<button id="gout">Oublier le jeton sur ce PC</button>' : ''}</div>
+    <p class="small mute">Le jeton reste dans ce navigateur et n'est envoyé qu'à api.github.com. Il sert aussi au bouton « Vérifier » des labs. Garde-le minimal : c'est exactement la bonne pratique du lab 14.</p>`}</div>
   <div class="card"><h3>Objectifs</h3>
     <label>Objectif quotidien (minutes)<input id="sg" type="number" min="5" max="240" value="${S.set.goal}"></label>
     <label style="display:block;margin-top:10px">Nouvelles flashcards par jour<input id="sn" type="number" min="5" max="120" value="${S.set.newPerDay}"></label>
     <label style="display:block;margin-top:10px">Date prévue de l'examen<input id="se" type="date" value="${esc(S.set.examDate)}"></label>
     <p class="small mute">La date de l'examen affiche un compte à rebours et le rythme nécessaire sur le tableau de bord.</p></div>
   <div class="card"><h3>Dépôt GitHub des labs</h3>
-    <label>Dépôt (propriétaire/nom)<input id="sr" value="${esc(S.set.repo)}"></label>
-    <label style="display:block;margin-top:10px">Jeton fine-grained (lecture seule, ce dépôt uniquement)<input id="stk" type="password" value="${esc(token)}" autocomplete="off"></label>
-    <p class="small mute">Stocké uniquement dans ce navigateur, envoyé seulement à api.github.com. Permissions conseillées : Metadata, Contents, Issues, Pull requests, Actions — toutes en <b>lecture</b>. Ne mets jamais un jeton avec écriture ici. C'est d'ailleurs le lab 14.</p></div>
-  <div class="card"><h3>Sauvegarde de la progression</h3>
-    <p class="small" id="sync">${cloudReady ? 'Synchronisé avec ton compte' : 'Sauvegardée dans ce navigateur.'}</p>
-    <p class="small mute">Pour changer d'appareil ou passer de l'artéfact à GitHub Pages : copie le code d'export et colle-le dans l'autre version.</p>
+    <label>Dépôt (propriétaire/nom)<input id="sr" value="${esc(S.set.repo)}"></label></div>
+  <div class="card"><h3>Export manuel</h3>
+    <p class="small mute">Solution de secours, ou pour passer de l'artéfact Claude à GitHub Pages : copie le code d'export sur un appareil et importe-le sur l'autre. L'import fusionne, il n'efface rien.</p>
     <div class="row"><button id="cp">Copier l'export</button><button id="imp">Importer…</button></div>
-    <textarea id="io" rows="4" style="margin-top:10px" placeholder="Colle ici un export pour l'importer" hidden></textarea><div class="row" style="margin-top:8px"><button class="pri" id="impok" hidden>Remplacer ma progression par cet export</button></div></div>
+    <textarea id="io" rows="4" style="margin-top:10px" placeholder="Colle ici un export pour l'importer" hidden></textarea><div class="row" style="margin-top:8px"><button class="pri" id="impok" hidden>Fusionner cet export avec ma progression</button></div></div>
   <div class="card"><h3>Recommencer à zéro</h3><p class="small">Efface toute la progression de ce navigateur.</p><button id="rz">Tout effacer…</button><div id="rzc"></div></div>
   </div>`;
 function bindReglages() {
@@ -545,11 +618,14 @@ function bindReglages() {
   $('#sn').onchange = e => { S.set.newPerDay = Math.max(5, +e.target.value || 25); save(); };
   $('#se').onchange = e => { S.set.examDate = e.target.value; save(); };
   $('#sr').onchange = e => { S.set.repo = e.target.value.trim(); save(); };
-  $('#stk').onchange = e => { token = e.target.value.trim(); try { localStorage.setItem('ghf-token', token); } catch (x) {} toast('Jeton enregistré dans ce navigateur'); };
+  const tk = $('#stk'); if (tk) tk.onchange = e => { token = e.target.value.trim(); try { localStorage.setItem('ghf-token', token); } catch (x) {} gLast = ''; };
+  const gs = $('#gsync'); if (gs) gs.onclick = async () => { const v = $('#stk').value.trim(); if (!v) { toast('Colle d\'abord ton jeton'); return; } token = v; try { localStorage.setItem('ghf-token', token); } catch (x) {} gLast = ''; await syncNow(true); if (gStat.s === 'ok') { toast('Synchronisation active'); route(); } };
+  const go = $('#gout'); if (go) go.onclick = () => { token = ''; try { localStorage.removeItem('ghf-token'); } catch (x) {} gStat = { s: 'off', at: 0, m: '' }; route(); };
+  paintSync();
   $('#cp').onclick = async () => { const txt = btoa(unescape(encodeURIComponent(JSON.stringify(Object.assign({}, S, { cur: null }))))); try { await navigator.clipboard.writeText(txt); toast('Export copié'); } catch (e) { const io = $('#io'); io.hidden = false; io.value = txt; io.select(); toast('Copie manuelle : le texte est sélectionné'); } };
   $('#imp').onclick = () => { $('#io').hidden = false; $('#io').value = ''; $('#impok').hidden = false; $('#io').focus(); };
-  $('#impok').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#io').value.trim())))); if (!o.v) throw 0; S = Object.assign(DEF(), o); save(); toast('Progression importée'); route(); } catch (e) { toast('Export invalide'); } };
-  $('#rz').onclick = () => { $('#rzc').innerHTML = '<p><b>Sûr ?</b> Cette action est définitive.</p><button class="pri" id="rzok">Oui, tout effacer</button>'; $('#rzok').onclick = () => { const set = S.set; S = DEF(); S.set = set; save(); toast('Progression effacée'); route(); }; };
+  $('#impok').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#io').value.trim())))); if (!o.v) throw 0; S = merge(S, o); save(); toast('Progression importée et fusionnée'); route(); } catch (e) { toast('Export invalide'); } };
+  $('#rz').onclick = () => { $('#rzc').innerHTML = '<p><b>Sûr ?</b> Cette action est définitive.</p><button class="pri" id="rzok">Oui, tout effacer</button>'; $('#rzok').onclick = () => { const set = S.set; S = DEF(); S.set = set; S.epoch = Date.now(); save(); toast('Progression effacée'); route(); }; };
 }
 
 /* ── Sessions d'une heure ── */
