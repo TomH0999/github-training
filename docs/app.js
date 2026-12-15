@@ -1,10 +1,10 @@
 {
 /* ════════════ État et persistance ════════════ */
 const KEY = 'ghf-v1';
-const DEF = () => ({ v: 1, ts: 0, lessons: {}, notes: {}, cards: {}, q: {}, quizLog: [], exams: [], labs: {}, sim: {}, simErr: {}, days: {}, newDay: { d: '', n: 0 }, cur: null, ui: { lesson: 'l1-1' }, set: { repo: 'TomH0999/github-training', goal: 30, newPerDay: 25, examDate: '' } });
+const DEF = () => ({ v: 1, ts: 0, lessons: {}, notes: {}, cards: {}, q: {}, quizLog: [], exams: [], labs: {}, sim: {}, simErr: {}, days: {}, newDay: { d: '', n: 0 }, cur: null, sess: {}, act: null, lastExam: null, ui: { lesson: 'l1-1' }, set: { repo: 'TomH0999/github-training', goal: 30, newPerDay: 25, examDate: '' } });
 let S = DEF();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(DEF(), JSON.parse(raw)); } catch (e) {}
-S.set = Object.assign(DEF().set, S.set); S.ui = Object.assign(DEF().ui, S.ui);
+S.set = Object.assign(DEF().set, S.set); if (S.act === undefined) S.act = null; S.sess = S.sess || {}; S.ui = Object.assign(DEF().ui, S.ui);
 let token = ''; try { token = localStorage.getItem('ghf-token') || ''; } catch (e) {}
 let cloud = null, cloudReady = false, cloudBusy = false, cloudPending = false, cloudTimer = 0;
 function save(local) {
@@ -127,7 +127,7 @@ function runQuiz(box, ids, opt = {}) {
     box.onkeydown = e => { if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return; const n = +e.key; if (n >= 1 && n <= btns.length && !done) btns[n - 1].click(); else if (e.key === 'Enter' && done) { e.preventDefault(); k++; show(); } };
   };
   const finish = () => {
-    if (!opt.silent) { S.quizLog.push({ ts: Date.now(), n: ids.length, ok: good, mode: opt.mode || 'quiz' }); save(); }
+    if (!opt.silent) { S.quizLog.push({ ts: Date.now(), n: ids.length, ok: good, mode: opt.mode || 'quiz' }); tickActive('quiz', opt.mode); save(); }
     box.innerHTML = `<h3>${good} / ${ids.length} — ${pct(good / ids.length)} %</h3><p class="mute">${good / ids.length >= .8 ? 'Très bien. Ces questions reviendront moins souvent.' : 'Les questions ratées reviendront en priorité dans « Mes erreurs » et le mode mixte.'}</p>
       ${wrong.length ? '<h4>À retenir</h4>' + wrong.map(i => `<div class="trap"><b>${esc(QUIZ[i][1])}</b><br>${esc(QUIZ[i][4])}</div>`).join('') : ''}
       <div class="row">${wrong.length ? '<button class="pri" id="rw">Refaire les erreurs</button>' : ''}<button id="bk">${esc(opt.backLabel || 'Nouveau QCM')}</button></div>`;
@@ -140,7 +140,7 @@ function runQuiz(box, ids, opt = {}) {
 
 /* ════════════ Vues ════════════ */
 const V = {};
-const NAV = [['dashboard', 'Tableau de bord'], ['methode', 'Méthode'], ['cours', 'Cours'], ['flashcards', 'Flashcards'], ['quiz', 'QCM'], ['examen', 'Examen blanc'], ['simulateur', 'Simulateur Git'], ['labs', 'Labs GitHub'], ['pieges', 'Pièges'], ['reglages', 'Réglages']];
+const NAV = [['dashboard', 'Tableau de bord'], ['sessions', 'Sessions'], ['methode', 'Méthode'], ['cours', 'Cours'], ['flashcards', 'Flashcards'], ['quiz', 'QCM'], ['examen', 'Examen blanc'], ['simulateur', 'Simulateur Git'], ['labs', 'Labs GitHub'], ['pieges', 'Pièges'], ['reglages', 'Réglages']];
 
 /* ── Tableau de bord ── */
 V.dashboard = () => {
@@ -167,6 +167,7 @@ V.dashboard = () => {
       <div style="margin-top:10px">Progression de la formation : <b>${pct(prog)} %</b></div>
       <div class="meter" role="img" aria-label="Progression ${pct(prog)} %"><i style="width:${pct(prog)}%"></i></div>
       <div>Temps restant estimé : <b>≈ ${fmtMin(rem.total)}</b></div>
+      <div class="small" style="margin-top:4px">Sessions d'1 h : <b>${sessDoneCount()} / ${SESSIONS.length}</b> terminées · à 1 session par jour, fin vers le <b>${fmtDate(new Date(Date.now() + (SESSIONS.length - sessDoneCount()) * 864e5))}</b></div>
       <div class="mute small">À ton rythme (${Math.round(p)} min/jour) : fin vers le <b>${fmtDate(eta)}</b>${examIn !== null ? ` · examen dans <b>${examIn} j</b>${examIn * p < rem.total ? ' — augmente ton rythme à ' + Math.ceil(rem.total / Math.max(1, examIn)) + ' min/jour' : ''}` : ''}</div>
     </div>
     <div class="kpis">
@@ -210,7 +211,8 @@ V.dashboard = () => {
   </details>`;
 };
 function nextActions() {
-  const out = []; const due = dueCards().length;
+  const out = []; const due = dueCards().length; const cs = curSession();
+  if (cs !== null) { const it = SESSIONS[cs].items; const dn = it.filter((x, k) => itemDone(cs, k)).length; out.push({ t: 'Session ' + (cs + 1) + ' / ' + SESSIONS.length + ' : ' + SESSIONS[cs].t, s: (dn ? dn + ' / ' + it.length + ' étapes faites · ' : '') + '≈ ' + sessMin(cs) + ' min' + (restHint(cs) ? ' · ' + restHint(cs) : ''), h: 'sessions', b: dn ? 'Continuer' : 'Commencer' }); }
   const nl = LESSONS.find(l => !S.lessons[l.id]);
   if (due >= 10) out.push({ t: `Réviser ${due} flashcards`, s: `≈ ${Math.ceil(due * .4)} min · la répétition espacée passe en premier`, h: 'flashcards', b: 'Réviser' });
   if (nl) out.push({ t: 'Leçon : ' + nl.t, s: dom(nl.d).name + ' · ' + nl.min + ' min, avec questions de vérification', h: 'cours', b: 'Lire', l: nl.id });
@@ -296,8 +298,8 @@ V.flashcards = () => {
   if (!fcQueue.length || fcPos >= fcQueue.length) buildQueue();
   const total = fcQueue.length; const i = fcQueue[fcPos];
   const head = `<div class="row"><h1 class="sp" style="margin:0">Flashcards</h1><select id="fdom" style="width:auto"><option value="">Tous les domaines</option>${DOMAINS.map(d => `<option value="${d.id}" ${fcDom === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
-    <p class="mute">Répétition espacée : chaque carte revient juste avant que tu l'oublies. Dis la réponse à voix haute ou dans ta tête <b>avant</b> de retourner la carte. Clavier : Espace pour retourner, 1 à 4 pour noter.</p>`;
-  if (i === undefined) return head + `<div class="card"><h3>Rien à réviser pour le moment.</h3><p>${dueCards().length ? '' : 'Prochaine carte due : ' + nextDueText() + '.'} ${newLeft() ? '' : 'Tu as atteint ta limite de nouvelles cartes du jour (' + S.set.newPerDay + ', réglable).'}</p><div class="row"><a href="#quiz" class="btn pri">Faire un QCM</a><button id="extra">Ajouter 10 nouvelles cartes</button></div></div>` + cardTable();
+    ${S.act !== null ? '<p><a href="#sessions">← Retour à la session ' + (S.act + 1) + '</a></p>' : ''}<p class="mute">Répétition espacée : chaque carte revient juste avant que tu l'oublies. Dis la réponse à voix haute ou dans ta tête <b>avant</b> de retourner la carte. Clavier : Espace pour retourner, 1 à 4 pour noter.</p>`;
+  if (i === undefined) return head + `<div class="card"><h3>Rien à réviser pour le moment.</h3><p>${dueCards().length ? '' : 'Prochaine carte due : ' + nextDueText() + '.'} ${newLeft() ? '' : 'Tu as atteint ta limite de nouvelles cartes du jour (' + S.set.newPerDay + ', réglable).'}</p><div class="row"><a href="#quiz" class="btn pri">Faire un QCM</a><button id="extra">Ajouter 10 nouvelles cartes</button>${S.act !== null ? '<button id="fcok">Valider l\'étape flashcards de la session</button>' : ''}</div></div>` + cardTable();
   const c = CARDS[i]; const st = S.cards[CID(i)];
   const iv = g => fmtIv(nextIv(st, g));
   return head + `<div class="row small mute"><span>${fcPos + 1} / ${total}</span><span>${st ? 'Révision' : 'Nouvelle carte'}</span><span class="sp"></span><span class="pill">${esc(dom(c[0]).name)}</span></div>
@@ -320,7 +322,7 @@ function grade(g) {
   if (g === 1) { n.reps = 0; n.lapses++; n.ef = Math.max(1.3, n.ef - .2); n.int = 0; fcQueue.push(i); }
   else { n.reps++; n.int = iv; n.ef = Math.max(1.3, n.ef + (g === 4 ? .15 : g === 2 ? -.15 : 0)); }
   n.due = Date.now() + iv * 864e5; n.last = Date.now(); S.cards[CID(i)] = n; save();
-  fcPos++; fcFlip = false; fcDone++; route();
+  fcPos++; fcFlip = false; fcDone++; if (fcDone >= 15 || fcPos >= fcQueue.length) tickActive('cards'); save(); route();
 }
 function cardTable() {
   return `<details class="card" style="margin-top:20px"><summary>Toutes les cartes (${CARDS.length})</summary><div class="scroll"><table class="stack"><thead><tr><th>Recto</th><th>Verso</th><th>État</th></tr></thead><tbody>${CARDS.map((c, i) => { const st = S.cards[CID(i)]; return `<tr><td>${esc(c[1])}</td><td>${esc(c[2])}</td><td>${!st ? 'Nouvelle' : mastered(st) ? 'Maîtrisée' : 'En cours · ' + fmtIv(st.int || 0)}</td></tr>`; }).join('')}</tbody></table></div></details>`;
@@ -329,6 +331,7 @@ function bindFlash() {
   $('#fdom').onchange = e => { fcDom = e.target.value; buildQueue(); route(); };
   const fc = $('#fc'); if (fc) fc.onclick = () => { fcFlip = true; route(); };
   document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => grade(+b.dataset.g));
+  const fo = $('#fcok'); if (fo) fo.onclick = () => { tickActive('cards'); save(); location.hash = 'sessions'; };
   const ex = $('#extra'); if (ex) ex.onclick = () => { S.newDay = { d: dayKey(), n: Math.max(0, (S.newDay.d === dayKey() ? S.newDay.n : 0) - 10) }; save(); buildQueue(); route(); };
 }
 
@@ -348,17 +351,25 @@ function bindQuiz() {
   const box = $('#qbox'); if (!$('#qm')) return;
   const all = QUIZ.map((q, i) => i);
   $('#qm').onclick = () => runQuiz(box, pickQuestions(all, 15), { mode: 'mixte', title: 'Mixte' });
+
   $('#qdg').onclick = () => { const d = $('#qd').value; runQuiz(box, pickQuestions(all.filter(i => QUIZ[i][0] === d), 10), { mode: d, title: dom(d).name }); };
   $('#qda').onclick = () => { const d = $('#qd').value; runQuiz(box, shuffle(all.filter(i => QUIZ[i][0] === d)), { mode: d, title: dom(d).name }); };
   $('#qe').onclick = () => runQuiz(box, shuffle(all.filter(i => S.q[QID(i)] && !S.q[QID(i)].last)), { mode: 'erreurs', title: 'Mes erreurs' });
-}
+  if (pendingQuiz) { const m = pendingQuiz; pendingQuiz = null; const back = { backLabel: 'Retour à la session', onBack: () => location.hash = 'sessions' };
+    const errs = all.filter(i => S.q[QID(i)] && !S.q[QID(i)].last);
+    if (m === 'mixte') runQuiz(box, pickQuestions(all, 15), Object.assign({ mode: 'mixte', title: 'Mixte' }, back));
+    else if (m === 'erreurs') runQuiz(box, errs.length >= 5 ? shuffle(errs).slice(0, 15) : pickQuestions(all, 10), Object.assign({ mode: 'erreurs', title: errs.length >= 5 ? 'Mes erreurs' : 'Peu d\'erreurs : QCM mixte' }, back));
+    else if (m === 'faible') { const w = DOMAINS.map(d => [d.id, mastery(S, d.id)]).sort((a, b) => a[1] - b[1])[0][0]; runQuiz(box, pickQuestions(all.filter(i => QUIZ[i][0] === w), 12), Object.assign({ mode: 'faible', title: dom(w).name }, back)); }
+    else runQuiz(box, pickQuestions(all.filter(i => QUIZ[i][0] === m), 10), Object.assign({ mode: m, title: dom(m).name }, back));
+  }}
 
 /* ── Examen blanc ── */
 const EXAM_N = 75, EXAM_MIN = 100;
-let examTimer = 0;
+let examTimer = 0, showRev = false;
 V.examen = () => {
   const E = S.cur;
-  if (!E) return `<h1>Examen blanc</h1><div class="grid g2"><div class="card next"><h3>Conditions réelles</h3><ul><li>${EXAM_N} questions tirées selon le poids de chaque domaine</li><li>${EXAM_MIN} minutes, chronomètre visible</li><li>Pas de correction avant la fin ; tu peux marquer des questions et y revenir</li><li>Objectif : 80 % pour garder une marge sur le seuil officiel</li></ul><button class="pri" id="exgo">Démarrer l'examen</button><p class="small mute">L'examen en cours est sauvegardé : tu peux fermer la page et reprendre.</p></div>
+  if (showRev && S.lastExam && !E) return examResult(S.lastExam);
+  if (!E) return `<h1>Examen blanc</h1><div class="grid g2"><div class="card next"><h3>Conditions réelles</h3><ul><li>${EXAM_N} questions tirées selon le poids de chaque domaine</li><li>${EXAM_MIN} minutes, chronomètre visible</li><li>Pas de correction avant la fin ; tu peux marquer des questions et y revenir</li><li>Objectif : 80 % pour garder une marge sur le seuil officiel</li></ul><button class="pri" id="exgo">Démarrer l'examen</button><p class="small mute">L'examen en cours est sauvegardé : tu peux fermer la page et reprendre.</p>${S.lastExam ? '<button id="exrev">Revoir la correction du dernier examen</button>' : ''}</div>
     <div class="card"><h3>Historique</h3>${S.exams.length ? `<table class="stack"><thead><tr><th>Date</th><th>Score</th><th>Durée</th></tr></thead><tbody>${S.exams.slice().reverse().map(e => `<tr><td>${new Date(e.ts).toLocaleDateString('fr-FR')}</td><td><b>${pct(e.ok / e.n)} %</b> (${e.ok}/${e.n})</td><td>${Math.round(e.dur)} min</td></tr>`).join('')}</tbody></table>` : '<p class="mute">Aucun examen passé.</p>'}</div></div>`;
   if (E.end) return examResult(E);
   const k = E.k, i = E.ids[k], q = QUIZ[i]; const a = E.ans[k] || [];
@@ -377,7 +388,8 @@ function startExam() {
   S.cur = { ids, ord: ids.map(i => shuffle(QUIZ[i][2].map((_, j) => j))), ans: {}, flag: {}, k: 0, start: Date.now(), end: 0 }; save(); route();
 }
 function bindExam() {
-  if ($('#exgo')) { $('#exgo').onclick = startExam; return; }
+  if ($('#exgo')) { $('#exgo').onclick = startExam; if ($('#exrev')) $('#exrev').onclick = () => { showRev = true; route(); scrollTo(0, 0); }; return; }
+  if (showRev && $('#exback') && !S.cur) { $('#exback').onclick = () => { showRev = false; tickActive('review'); save(); route(); }; return; }
   const E = S.cur; if (!E || E.end) { const r = $('#exback'); if (r) r.onclick = () => { S.cur = null; save(); route(); }; return; }
   const q = QUIZ[E.ids[E.k]];
   document.querySelectorAll('.opt').forEach(b => b.onclick = () => { const j = +b.dataset.j; let a = E.ans[E.k] || []; a = isMulti(q) ? (a.includes(j) ? a.filter(x => x !== j) : [...a, j]) : [j]; E.ans[E.k] = a; save(true); route(); });
@@ -398,7 +410,7 @@ function confirmEnd() {
 function endExam() {
   const E = S.cur; clearInterval(examTimer); let ok = 0; const dm = {};
   E.ids.forEach((i, n) => { const q = QUIZ[i]; const ans = isMulti(q) ? q[3] : [q[3]]; const a = E.ans[n] || []; const g = a.length === ans.length && a.every(x => ans.includes(x)); E.res = E.res || {}; E.res[n] = g; if (g) ok++; record(i, g); dm[q[0]] = dm[q[0]] || { ok: 0, n: 0 }; dm[q[0]].n++; if (g) dm[q[0]].ok++; });
-  E.end = Date.now(); S.exams.push({ ts: E.end, n: E.ids.length, ok, dom: dm, dur: (E.end - E.start) / 60000 }); save(); route(); scrollTo(0, 0);
+  E.end = Date.now(); S.lastExam = E; S.exams.push({ ts: E.end, n: E.ids.length, ok, dom: dm, dur: (E.end - E.start) / 60000 }); save(); route(); scrollTo(0, 0);
 }
 function examResult(E) {
   const ex = S.exams[S.exams.length - 1]; const p = ex.ok / ex.n;
@@ -479,6 +491,7 @@ V.labs = () => {
     </details></article>`).join('')}</div>`;
 };
 function bindLabs() {
+  if (pendingLab) { const el = document.getElementById(pendingLab); pendingLab = null; if (el) { el.querySelector('details').open = true; setTimeout(() => el.scrollIntoView({ block: 'start' }), 50); } }
   document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const id = b.dataset.d; if (S.labs[id]) delete S.labs[id]; else S.labs[id] = Date.now(); save(); route(); });
   document.querySelectorAll('[data-v]').forEach(b => b.onclick = async () => {
     const lab = LABS.find(l => l.id === b.dataset.v); const box = $('#ck-' + lab.id); b.disabled = true; b.textContent = 'Vérification…';
@@ -501,7 +514,7 @@ V.pieges = () => {
 function newTF() { const p = PITFALLS[Math.floor(Math.random() * PITFALLS.length)]; const t = Math.random() < .5; tf = { s: t ? p[2] : p[1], t, p }; }
 function bindPieges() {
   document.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => {
-    const ok = (b.dataset.tf === '1') === tf.t; tfScore[1]++; if (ok) tfScore[0]++;
+    const ok = (b.dataset.tf === '1') === tf.t; tfScore[1]++; if (ok) tfScore[0]++; if (tfScore[1] % 10 === 0) { tickActive('pieges'); save(); }
     $('#tfb').innerHTML = '<button class="pri" id="tfn">Suivant →</button>';
     $('#tfr').innerHTML = `<div class="fb"><b class="${ok ? 'ok' : 'no'}">${ok ? 'Bien vu.' : 'Raté.'}</b> ${tf.t ? 'C\'est exact.' : 'Idée reçue.'} ${esc(tf.p[2])}</div>`;
     $('#tfn').onclick = () => { newTF(); route(); }; $('#tfn').focus();
@@ -539,18 +552,101 @@ function bindReglages() {
   $('#rz').onclick = () => { $('#rzc').innerHTML = '<p><b>Sûr ?</b> Cette action est définitive.</p><button class="pri" id="rzok">Oui, tout effacer</button>'; $('#rzok').onclick = () => { const set = S.set; S = DEF(); S.set = set; save(); toast('Progression effacée'); route(); }; };
 }
 
+/* ── Sessions d'une heure ── */
+let pendingQuiz = null, pendingLab = null, sessScroll = true;
+const sx = si => S.sess[si] || (S.sess[si] = { ticks: {}, start: 0, done: 0 });
+function itemDone(si, k) {
+  const it = SESSIONS[si].items[k]; const [ty, a] = it;
+  if (ty === 'lesson') return !!S.lessons[a];
+  if (ty === 'lab') return !!S.labs[a];
+  if (ty === 'sim') return !!S.sim[a];
+  if (ty === 'exam') return S.exams.filter(e => e.n >= 40).length >= +a;
+  return !!(S.sess[si] && S.sess[si].ticks[k]);
+}
+const sessFull = si => SESSIONS[si].items.every((x, k) => itemDone(si, k));
+const sessMin = si => SESSIONS[si].items.reduce((a, x) => a + x[2], 0);
+const sessDoneCount = () => SESSIONS.filter((x, i) => S.sess[i] && S.sess[i].done).length;
+function curSession() { const i = SESSIONS.findIndex((x, k) => !(S.sess[k] && S.sess[k].done)); return i < 0 ? null : i; }
+function restHint(si) {
+  const s = SESSIONS[si];
+  if (s.wait) { const prev = S.sess[si - 2]; if (prev && prev.done) { const d = Math.ceil(s.wait - (Date.now() - prev.done) / 864e5); if (d > 0) return 'idéalement dans ' + d + ' jour(s), pour mesurer ta rétention'; } }
+  const last = Math.max(0, ...Object.values(S.sess).map(x => x.done || 0));
+  if (last && dayKey(new Date(last)) === dayKey() && !(S.sess[si] && S.sess[si].start)) return 'déjà une session aujourd\'hui : idéalement demain';
+  return '';
+}
+function tickActive(ty, arg) {
+  if (S.act === null || S.act === undefined || !SESSIONS[S.act]) return;
+  const si = S.act; const items = SESSIONS[si].items;
+  const k = items.findIndex((x, j) => x[0] === ty && (arg === undefined || x[1] === arg || ty !== 'quiz') && !itemDone(si, j));
+  if (k >= 0) { sx(si).ticks[k] = Date.now(); completeCheck(si); }
+}
+function completeCheck(si) {
+  if (si === null || !SESSIONS[si] || (S.sess[si] && S.sess[si].done)) return;
+  if (sessFull(si)) { sx(si).done = Date.now(); S.act = null; save(); toast('Session ' + (si + 1) + ' terminée'); }
+}
+function itemLabel(it) {
+  const [ty, a, , l] = it; if (l) return l;
+  if (ty === 'lesson') return 'Leçon : ' + LESSONS.find(x => x.id === a).t;
+  if (ty === 'lab') { const n = LABS.findIndex(x => x.id === a); return 'Lab ' + String(n + 1).padStart(2, '0') + ' dans ton dépôt : ' + LABS[n].t; }
+  if (ty === 'sim') return 'Mission Git : ' + GitSim.missions.find(x => x.id === a).t;
+  if (ty === 'cards') return 'Flashcards dues (au moins 15 cartes)';
+  if (ty === 'quiz') return a === 'mixte' ? 'QCM mixte, 15 questions entrelacées' : a === 'erreurs' ? 'QCM sur tes erreurs' : 'QCM 10 questions : ' + dom(a).name;
+  if (ty === 'pieges') return 'Vrai/faux des pièges (10 réponses)';
+  if (ty === 'exam') return 'Examen blanc complet : 75 questions, 100 min';
+  return ty;
+}
+const AUTO = ['lesson', 'lab', 'sim', 'exam'];
+V.sessions = () => {
+  const cs = curSession(); const open = S.act !== null && S.act !== undefined ? S.act : cs;
+  const row = (si, k) => { const it = SESSIONS[si].items[k]; const d = itemDone(si, k); return `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
+    <span class="dot ${d ? 'ok' : ''}"></span><div class="sp"><div style="${d ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(itemLabel(it))}</div><div class="small mute">${it[2]} min${AUTO.includes(it[0]) ? ' · se coche tout seul' : ['cards', 'quiz', 'pieges', 'methode'].includes(it[0]) ? ' · se coche à la fin de l\'activité' : ''}</div></div>
+    ${d ? (AUTO.includes(it[0]) ? '' : `<button data-un="${si}:${k}" class="small" style="min-height:36px">Décocher</button>`) : `<button class="${k === SESSIONS[si].items.findIndex((x, j) => !itemDone(si, j)) ? 'pri' : ''}" data-go="${si}:${k}">Faire</button>${AUTO.includes(it[0]) ? '' : `<button data-tk="${si}:${k}" aria-label="Cocher comme fait">✓</button>`}`}</div>`; };
+  const card = si => { const s = SESSIONS[si]; const dn = s.items.filter((x, k) => itemDone(si, k)).length; const st = S.sess[si] || {};
+    return `<div class="card ${si === open ? 'next' : ''}" style="margin-bottom:12px"><div class="row"><h3 class="sp" style="margin:0">Session ${si + 1} — ${esc(s.t)}</h3>${s.f ? `<span class="pill">${esc(dom(s.f).name)}</span>` : ''}<span class="pill ${st.done ? 'ok' : ''}">${st.done ? 'Terminée le ' + new Date(st.done).toLocaleDateString('fr-FR') : dn + ' / ' + s.items.length}</span><span class="small mute">≈ ${s.long ? fmtMin(sessMin(si)) + ' (session longue)' : sessMin(si) + ' min'}</span></div>
+      ${si === open && restHint(si) ? `<p class="small" style="color:var(--acc-ink)">Conseil : ${esc(restHint(si))}. Tu peux quand même continuer.</p>` : ''}
+      ${si === open ? s.items.map((x, k) => row(si, k)).join('') : `<details><summary>${s.items.length} étapes</summary>${s.items.map((x, k) => row(si, k)).join('')}</details>`}</div>`; };
+  return `<h1>Sessions d'une heure</h1>
+  <p class="mute" style="max-width:70ch">Toute la formation en ${SESSIONS.length} sessions d'environ 1 h, dans l'ordre. Chaque session commence par les flashcards dues (rappel espacé), avance d'un cran (leçon, lab, mission), puis finit par un QCM qui mélange l'ancien et le nouveau. L'idéal : <b>une session par jour</b>. Au minimum trois par semaine. Évite d'en enchaîner plusieurs le même jour : espacer retient mieux que masser.</p>
+  <div class="card" style="margin-bottom:16px"><div class="row small"><b>${sessDoneCount()} / ${SESSIONS.length} sessions terminées</b><span class="sp"></span><span class="mute">À 1 par jour, fin vers le ${fmtDate(new Date(Date.now() + (SESSIONS.length - sessDoneCount()) * 864e5))}</span></div>
+    <div class="qnav" style="margin-top:10px">${SESSIONS.map((x, i) => `<a href="#s${i}" class="btn" data-jump="${i}" style="min-height:34px;padding:2px 10px;${S.sess[i] && S.sess[i].done ? 'background:var(--ink);color:var(--bg)' : i === open ? 'border-color:var(--acc);border-width:2px' : ''}" title="${esc(x.t)}">${i + 1}</a>`).join('')}</div></div>
+  ${SESSIONS.map((x, i) => `<div id="s${i}">${card(i)}</div>`).join('')}`;
+};
+function bindSessions() {
+  document.querySelectorAll('[data-jump]').forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById('s' + a.dataset.jump).scrollIntoView({ block: 'start' }); });
+  document.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => { const [si, k] = b.dataset.tk.split(':').map(Number); sx(si).ticks[k] = Date.now(); if (S.act === null) S.act = si; completeCheck(si); save(); route(); });
+  document.querySelectorAll('[data-un]').forEach(b => b.onclick = () => { const [si, k] = b.dataset.un.split(':').map(Number); delete sx(si).ticks[k]; sx(si).done = 0; save(); route(); });
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
+    const [si, k] = b.dataset.go.split(':').map(Number); const [ty, a] = SESSIONS[si].items[k];
+    S.act = si; if (!sx(si).start) sx(si).start = Date.now(); save();
+    let h = ty;
+    if (ty === 'lesson') { S.ui.lesson = a; h = 'cours'; }
+    else if (ty === 'lab') { pendingLab = a; h = 'labs'; }
+    else if (ty === 'sim') { startMission(GitSim.missions.find(m => m.id === a)); h = 'simulateur'; }
+    else if (ty === 'cards') h = 'flashcards';
+    else if (ty === 'quiz') { pendingQuiz = a; h = 'quiz'; }
+    else if (ty === 'exam') h = 'examen';
+    else if (ty === 'review') { if (S.lastExam) showRev = true; h = 'examen'; }
+    else if (ty === 'task') h = 'methode';
+    if (location.hash.slice(1) === h) route(); else location.hash = h;
+    scrollTo(0, 0);
+  });
+  if (sessScroll) { sessScroll = false; const o = S.act !== null && S.act !== undefined ? S.act : curSession(); if (o) setTimeout(() => { const el = document.getElementById('s' + o); if (el) el.scrollIntoView({ block: 'start' }); }, 30); }
+}
+
 /* ════════════ Routage ════════════ */
-const BIND = { cours: bindCours, flashcards: bindFlash, quiz: bindQuiz, examen: bindExam, simulateur: bindSim, labs: bindLabs, pieges: bindPieges, reglages: bindReglages, dashboard: () => { drawAcc(); document.querySelectorAll('[data-lesson]').forEach(a => a.onclick = () => { S.ui.lesson = a.dataset.lesson; save(true); }); } };
+const BIND = { sessions: bindSessions, cours: bindCours, flashcards: bindFlash, quiz: bindQuiz, examen: bindExam, simulateur: bindSim, labs: bindLabs, pieges: bindPieges, reglages: bindReglages, dashboard: () => { drawAcc(); document.querySelectorAll('[data-lesson]').forEach(a => a.onclick = () => { S.ui.lesson = a.dataset.lesson; save(true); }); } };
 function route() {
   let v = location.hash.slice(1); if (!V[v]) v = 'dashboard';
   if (v !== 'examen') clearInterval(examTimer);
   $('#nav').innerHTML = NAV.map(([k, n]) => `<a href="#${k}" class="${k === v ? 'on' : ''}" ${k === v ? 'aria-current="page"' : ''}>${n}</a>`).join('');
+  if (v === 'methode') tickActive('methode');
+  if (S.act !== null) completeCheck(S.act);
   $('#app').innerHTML = V[v](); if (BIND[v]) BIND[v](); paintClock();
   document.title = NAV.find(n => n[0] === v)[1] + ' · Révision GitHub Foundations';
   const on = $('#nav .on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 let lastView = '';
-addEventListener('hashchange', () => { const v = location.hash.slice(1); route(); if (v !== lastView) scrollTo(0, 0); lastView = v; });
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v === 'sessions' && lastView !== 'sessions') sessScroll = true; route(); if (v !== lastView) scrollTo(0, 0); lastView = v; });
 addEventListener('keydown', e => {
   if (location.hash !== '#flashcards' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
   if (e.key === ' ' && !fcFlip && $('#fc')) { e.preventDefault(); fcFlip = true; route(); }
