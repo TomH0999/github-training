@@ -9,7 +9,7 @@ Ce dépôt sert à deux choses :
 
 - **En local** : ouvre `docs/index.html` dans ton navigateur (ou `python3 -m http.server -d docs` puis http://localhost:8000).
 - **GitHub Pages** : Settings → Pages → Source « GitHub Actions », puis le workflow *Publier le site de révision* publie `docs/` à chaque push sur `main` touchant `docs/`.
-  GitHub Pages sur un dépôt **privé** demande un compte GitHub Pro (ou de rendre le dépôt public).
+  Adresse : https://tomh0999.github.io/github-training/
 
 La progression est enregistrée dans le navigateur. Réglages → « Copier l'export » permet de la transférer d'un appareil ou d'une version à l'autre.
 
